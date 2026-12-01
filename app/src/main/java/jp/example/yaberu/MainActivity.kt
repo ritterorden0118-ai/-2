@@ -70,7 +70,6 @@ fun YaberuApp() {
     var pauseRefresh by remember { mutableIntStateOf(0) }
     val alarmsPaused = remember(pauseRefresh) { AlarmPauseStore.isPaused(context) }
     val today=LocalDate.now()
-    val todays=tasks.filter { it.enabled && it.isDueOn(today) }
     val groups=listOf("毎日","毎週","毎月","単発")
     MaterialTheme(colorScheme=lightColorScheme(primary=Green,background=Cream,surface=Cream,onSurface=Ink)) {
         Scaffold(containerColor=Cream, floatingActionButton={ FloatingActionButton(onClick={showAdd=true},containerColor=Green,contentColor=Color.White){ Icon(Icons.Default.Add,"追加") } }) { pad ->
@@ -99,22 +98,30 @@ fun YaberuApp() {
                 Spacer(Modifier.height(4.dp))
                 Text("タスク名をタップすると編集できます",fontSize=11.sp,color=Color.Gray)
                 Spacer(Modifier.height(8.dp))
-                val visible=when(selected) { "今日" -> todays; "日付" -> tasks.filter { it.enabled && it.isDueOn(selectedDate) }; else -> tasks.filter { it.enabled } }
+                val visible=when(selected) {
+                    "日付" -> tasks.filter { it.enabled && it.isDueOn(selectedDate) }
+                    else -> tasks.filter { it.enabled && it.pendingOccurrenceOn(today) != null }
+                }
                 if(visible.isEmpty()) {
                     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { Column(horizontalAlignment=Alignment.CenterHorizontally) { Text("☀",fontSize=42.sp); Text("タスクはまだありません",fontWeight=FontWeight.SemiBold); Text("＋から最初のTodoを追加しよう",color=Color.Gray,fontSize=13.sp) } }
                 } else LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=90.dp)) {
                     items(visible,key={it.id}) { task ->
-                        val done=(if(selected=="日付") selectedDate else today).toString() in task.completedDates
+                        val occurrenceDate = if (selected=="日付") selectedDate else task.pendingOccurrenceOn(today) ?: today
+                        val done=occurrenceDate.toString() in task.completedDates
                         Card(shape=RoundedCornerShape(18.dp),colors=CardDefaults.cardColors(containerColor=Color.White),elevation=CardDefaults.cardElevation(1.dp)) {
                             Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
                                 Checkbox(done,{ checked ->
-                                    val updated=tasks.map { if(it.id==task.id) { if(checked) it.copy(completedDates=it.completedDates+(if(selected=="日付") selectedDate else today).toString()) else it.copy(completedDates=it.completedDates-(if(selected=="日付") selectedDate else today).toString()) } else it }
+                                    val updated=tasks.map { if(it.id==task.id) {
+                                        if(checked) it.copy(completedDates=it.completedDates+occurrenceDate.toString())
+                                        else it.copy(completedDates=it.completedDates-occurrenceDate.toString())
+                                    } else it }
                                     tasks=updated; TaskStore.save(context,tasks); AlarmScheduler.rescheduleAll(context)
                                 },colors=CheckboxDefaults.colors(checkedColor=Green))
                                 Column(Modifier.weight(1f).padding(start=6.dp).clickable { editingTask = task }) {
                                     Text(task.title,fontWeight=FontWeight.SemiBold,fontSize=16.sp,color=if(done) Color.Gray else Ink)
                                     val endLabel = if (task.endHour != null && task.endMinute != null) "%02d:%02d".format(task.endHour, task.endMinute) else "終了未設定"
-                                    Text("${"%02d:%02d".format(task.hour,task.minute)} → $endLabel  ·  ${task.repeatLabel()}",fontSize=12.sp,color=Green)
+                                    val carryLabel = if (occurrenceDate.isBefore(today)) " · ${occurrenceDate.format(DateTimeFormatter.ofPattern("M/d"))}分" else ""
+                                    Text("${"%02d:%02d".format(task.hour,task.minute)} → $endLabel  ·  ${task.repeatLabel()}$carryLabel",fontSize=12.sp,color=Green)
                                 }
                                 IconButton(onClick={
                                     AlarmScheduler.cancel(context,task); tasks=tasks.filterNot{it.id==task.id}; TaskStore.save(context,tasks)
@@ -251,7 +258,7 @@ fun CalendarPanel(tasks: List<TodoTask>, selectedDate: LocalDate, onSelect: (Loc
     val days = (0 until 42).map { first.minusDays(offset.toLong()).plusDays(it.toLong()) }
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.fillMaxWidth().padding(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
                 TextButton(onClick={ month = month.minusMonths(1) }) { Text("‹") }
                 Text(month.format(DateTimeFormatter.ofPattern("yyyy年M月")), Modifier.weight(1f), fontWeight=FontWeight.Bold)
                 TextButton(onClick={ month = month.plusMonths(1) }) { Text("›") }

@@ -8,7 +8,6 @@ import java.util.UUID
 data class TodoTask(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
-    /** Start time. Kept as hour/minute so V1 saved tasks migrate without data loss. */
     val hour: Int,
     val minute: Int,
     val repeat: String = "単発",
@@ -19,20 +18,53 @@ data class TodoTask(
     val endHour: Int? = null,
     val endMinute: Int? = null
 ) {
-    fun isDueOn(day: LocalDate): Boolean = when (repeat) {
-        "毎日" -> true
-        "毎週" -> weekdays.contains(day.dayOfWeek.value)
-        "毎月" -> day.dayOfMonth == runCatching { LocalDate.parse(date).dayOfMonth }.getOrDefault(day.dayOfMonth)
-        else -> date == day.toString()
+    private fun startDate(): LocalDate =
+        runCatching { LocalDate.parse(date) }.getOrDefault(LocalDate.MIN)
+
+    fun isDueOn(day: LocalDate): Boolean {
+        if (day.isBefore(startDate())) return false
+        return when (repeat) {
+            "毎日" -> true
+            "毎週" -> weekdays.contains(day.dayOfWeek.value)
+            "毎月" -> day.dayOfMonth == startDate().dayOfMonth
+            else -> day == startDate()
+        }
     }
 
-    fun nextDate(from: LocalDate = LocalDate.now()): LocalDate? = nextDateFor(LocalTime.of(hour, minute), from)
+    /**
+     * 日付 day までに発生した、まだ完了していない最新の予定日。
+     * 毎日は当日分だけを対象にし、週・月・単発は未完了分を持ち越す。
+     */
+    fun pendingOccurrenceOn(day: LocalDate): LocalDate? {
+        if (!enabled) return null
+        if (repeat == "毎日") {
+            return day.takeIf { isDueOn(it) && it.toString() !in completedDates }
+        }
+        if (repeat == "単発") {
+            val oneOffDate = startDate()
+            return oneOffDate.takeIf { !it.isAfter(day) && it.toString() !in completedDates }
+        }
+        val first = maxOf(startDate(), day.minusDays(370))
+        var candidate = day
+        while (!candidate.isBefore(first)) {
+            if (isDueOn(candidate) && candidate.toString() !in completedDates) return candidate
+            candidate = candidate.minusDays(1)
+        }
+        return null
+    }
+
+    fun nextDate(from: LocalDate = LocalDate.now()): LocalDate? =
+        nextDateFor(LocalTime.of(hour, minute), from)
 
     fun nextDateFor(time: LocalTime, from: LocalDate = LocalDate.now()): LocalDate? {
         if (!enabled) return null
-        return (0..370).asSequence().map { from.plusDays(it.toLong()) }
-            .firstOrNull { day -> isDueOn(day) && day.toString() !in completedDates &&
-                (day != from || time.isAfter(LocalTime.now())) }
+        return (0..370).asSequence()
+            .map { from.plusDays(it.toLong()) }
+            .firstOrNull { day ->
+                isDueOn(day) &&
+                    day.toString() !in completedDates &&
+                    (day != from || time.isAfter(LocalTime.now()))
+            }
     }
 
     fun toJson() = JSONObject().apply {
