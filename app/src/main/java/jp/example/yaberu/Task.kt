@@ -1,3 +1,4 @@
+
 package jp.example.yaberu
 
 import org.json.JSONObject
@@ -14,6 +15,7 @@ data class TodoTask(
     val date: String = LocalDate.now().toString(),
     val weekdays: Set<Int> = emptySet(),
     val completedDates: Set<String> = emptySet(),
+    val startedDates: Set<String> = emptySet(),
     val enabled: Boolean = true,
     val endHour: Int? = null,
     val endMinute: Int? = null
@@ -30,6 +32,9 @@ data class TodoTask(
             else -> day == startDate()
         }
     }
+
+    fun isStartedOn(day: LocalDate): Boolean =
+        day.toString() in startedDates
 
     /**
      * 日付 day までに発生した、まだ完了していない最新の予定日。
@@ -70,20 +75,31 @@ data class TodoTask(
     fun toJson() = JSONObject().apply {
         put("id", id); put("title", title); put("hour", hour); put("minute", minute)
         put("repeat", repeat); put("date", date); put("enabled", enabled)
-        put("weekdays", weekdays.joinToString(",")); put("completed", completedDates.joinToString(","))
-        if (endHour != null && endMinute != null) { put("endHour", endHour); put("endMinute", endMinute) }
+        put("weekdays", weekdays.joinToString(","))
+        put("completed", completedDates.joinToString(","))
+        put("started", startedDates.joinToString(","))
+        if (endHour != null && endMinute != null) {
+            put("endHour", endHour); put("endMinute", endMinute)
+        }
     }
 
     companion object {
         fun fromJson(o: JSONObject) = TodoTask(
-            id=o.optString("id", UUID.randomUUID().toString()), title=o.optString("title"),
-            hour=o.optInt("hour"), minute=o.optInt("minute"), repeat=o.optString("repeat", "単発"),
-            date=o.optString("date", LocalDate.now().toString()),
-            weekdays=o.optString("weekdays").split(",").mapNotNull { it.toIntOrNull() }.toSet(),
-            completedDates=o.optString("completed").split(",").filter { it.isNotBlank() }.toSet(),
-            enabled=o.optBoolean("enabled", true),
-            endHour=if (o.has("endHour") && !o.isNull("endHour")) o.optInt("endHour") else null,
-            endMinute=if (o.has("endMinute") && !o.isNull("endMinute")) o.optInt("endMinute") else null
+            id = o.optString("id", UUID.randomUUID().toString()),
+            title = o.optString("title"),
+            hour = o.optInt("hour"),
+            minute = o.optInt("minute"),
+            repeat = o.optString("repeat", "単発"),
+            date = o.optString("date", LocalDate.now().toString()),
+            weekdays = o.optString("weekdays").split(",")
+                .mapNotNull { it.toIntOrNull() }.toSet(),
+            completedDates = o.optString("completed").split(",")
+                .filter { it.isNotBlank() }.toSet(),
+            startedDates = o.optString("started").split(",")
+                .filter { it.isNotBlank() }.toSet(),
+            enabled = o.optBoolean("enabled", true),
+            endHour = if (o.has("endHour") && !o.isNull("endHour")) o.optInt("endHour") else null,
+            endMinute = if (o.has("endMinute") && !o.isNull("endMinute")) o.optInt("endMinute") else null
         )
     }
 }
