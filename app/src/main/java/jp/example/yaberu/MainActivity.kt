@@ -61,6 +61,15 @@ fun YaberuApp() {
     val context= LocalContext.current
     var tasks by remember { mutableStateOf(TaskStore.load(context).toList()) }
     var showAdd by remember { mutableStateOf(false) }
+    val sortSettings = remember {
+    context.getSharedPreferences("yaberu_settings", 0)
+}
+var sortOrder by remember {
+    mutableStateOf(
+        sortSettings.getString("all_tasks_sort", "状態順") ?: "状態順"
+    )
+}
+var showSortMenu by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<TodoTask?>(null) }
     var selected by remember { mutableStateOf("すべて") }
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
@@ -89,11 +98,46 @@ fun YaberuApp() {
                         } else showPauseDialog=true
                     }) { Text(if (alarmsPaused) "再開" else "一時停止") }
                 }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    listOf("すべて","今日").forEach { label -> FilterChip(selected==label,{selected=label},label={Text(label)}) }
-                    TextButton(onClick={ showCalendar = !showCalendar }) { Text(if (showCalendar) "カレンダーを閉じる" else "カレンダー") }
-                }
+                Spacer(Modifier.height(10.dp))Row(
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically
+) {
+    listOf("すべて", "今日").forEach { label ->
+        FilterChip(
+            selected = selected == label,
+            onClick = { selected = label },
+            label = { Text(label) }
+        )
+    }
+
+    Box {
+        TextButton(onClick = { showSortMenu = true }) {
+            Text("並び順：$sortOrder")
+        }
+
+        DropdownMenu(
+            expanded = showSortMenu,
+            onDismissRequest = { showSortMenu = false }
+        ) {
+            listOf("状態順", "登録順").forEach { order ->
+                DropdownMenuItem(
+                    text = { Text(order) },
+                    onClick = {
+                        sortOrder = order
+                        sortSettings.edit()
+                            .putString("all_tasks_sort", order)
+                            .apply()
+                        showSortMenu = false
+                    }
+                )
+            }
+        }
+    }
+
+    TextButton(onClick = { showCalendar = !showCalendar }) {
+        Text(if (showCalendar) "カレンダーを閉じる" else "カレンダー")
+    }
+}
                 if (showCalendar) CalendarPanel(tasks=tasks, selectedDate=selectedDate, onSelect={ day -> selectedDate=day; selected="日付"; showCalendar=false })
                 Spacer(Modifier.height(4.dp))
                 Text("タスク名をタップすると編集できます",fontSize=11.sp,color=Color.Gray)
