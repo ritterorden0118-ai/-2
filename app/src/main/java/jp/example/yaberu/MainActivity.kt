@@ -143,9 +143,25 @@ var showSortMenu by remember { mutableStateOf(false) }
                 Text("タスク名をタップすると編集できます",fontSize=11.sp,color=Color.Gray)
                 Spacer(Modifier.height(8.dp))
                 val visible=when(selected) {
-                    "日付" -> tasks.filter { it.enabled && it.isDueOn(selectedDate) }
-                    else -> tasks.filter { it.enabled && it.pendingOccurrenceOn(today) != null }
-                }
+    "日付" -> tasks.filter { it.enabled && it.isDueOn(selectedDate) }
+    else -> tasks.filter { it.enabled && it.pendingOccurrenceOn(today) != null }
+}.let { list ->
+    if (sortOrder == "登録順") {
+        list
+    } else {
+        list.sortedBy { task ->
+            val occurrenceDate =
+                if (selected == "日付") selectedDate
+                else task.pendingOccurrenceOn(today) ?: today
+
+            when {
+                occurrenceDate.toString() in task.completedDates -> 2
+                occurrenceDate.toString() in task.startedDates -> 1
+                else -> 0
+            }
+        }
+    }
+}
                 if(visible.isEmpty()) {
                     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { Column(horizontalAlignment=Alignment.CenterHorizontally) { Text("☀",fontSize=42.sp); Text("タスクはまだありません",fontWeight=FontWeight.SemiBold); Text("＋から最初のTodoを追加しよう",color=Color.Gray,fontSize=13.sp) } }
                 } else LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=90.dp)) {
@@ -243,8 +259,7 @@ fun AddTaskDialog(initialTask: TodoTask? = null, onDismiss:()->Unit, onSave:(Tod
         }
     },confirmButton={TextButton(onClick={
         if(title.isNotBlank() && endTimeValid && runCatching{LocalDate.parse(date)}.isSuccess && (repeat!="毎週" || days.isNotEmpty())) {
-            onSave(TodoTask(id=initialTask?.id ?: java.util.UUID.randomUUID().toString(), title=title.trim(),hour=hour,minute=minute,repeat=repeat,date=date,weekdays=days,completedDates=initialTask?.completedDates ?: emptySet(),enabled=initialTask?.enabled ?: true,endHour=endHour,endMinute=endMinute))
-        }
+            onSave(TodoTask(id=initialTask?.id ?: java.util.UUID.randomUUID().toString(), title=title.trim(),hour=hour,minute=minute,repeat=repeat,date=date,weekdays=days,completedDates=initialTask?.completedDates ?: emptySet(),startedDates=initialTask?.startedDates ?: emptySet(),enabled=initialTask?.enabled ?: true,endHour=endHour,endMinute=endMinute))        }
     }) { Text(if (initialTask == null) "追加" else "保存") }},dismissButton={TextButton(onClick=onDismiss){Text("キャンセル")}})
 }
 
