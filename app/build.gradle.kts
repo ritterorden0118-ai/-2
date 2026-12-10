@@ -9,7 +9,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "jp.example.yaberu"
+        applicationId = "jp.example.yaberu.v2"
         minSdk = 26
         targetSdk = 35
         versionCode = 3
