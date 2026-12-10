@@ -35,6 +35,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -60,6 +63,14 @@ class MainActivity : ComponentActivity() {
 fun YaberuApp() {
     val context= LocalContext.current
     var tasks by remember { mutableStateOf(TaskStore.load(context).toList()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) tasks = TaskStore.load(context).toList()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var showAdd by remember { mutableStateOf(false) }
     val sortSettings = remember {
         context.getSharedPreferences("yaberu_settings", 0)
@@ -131,17 +142,22 @@ fun YaberuApp() {
                 Spacer(Modifier.height(4.dp))
                 Text("タスク名をタップすると編集できます",fontSize=11.sp,color=Color.Gray)
                 Spacer(Modifier.height(8.dp))
-                val visible = when (selected) {
-                    "日付" -> tasks.filter { it.enabled && it.isDueOn(selectedDate) }
+                val visible = when {
+                    selected == "日付" -> tasks.filter { it.enabled && it.isDueOn(selectedDate) }
+                    selected == "すべて" && sortOrder == "状態順" -> tasks.filter { it.enabled }
                     else -> tasks.filter { it.enabled && it.pendingOccurrenceOn(today) != null }
                 }.let { list ->
                     if (sortOrder == "登録順") {
                         list
                     } else {
                         list.sortedBy { task ->
-                            val occurrenceDate =
-                                if (selected == "日付") selectedDate
-                                else task.pendingOccurrenceOn(today) ?: today
+                            val occurrenceDate = when {
+                                selected == "日付" -> selectedDate
+                                else -> task.pendingOccurrenceOn(today)
+                                    ?: task.latestStateDateOnOrBefore(today)
+                                    ?: task.nextDate(today)
+                                    ?: today
+                            }
 
                             when {
                                 occurrenceDate.toString() in task.completedDates -> 2
@@ -155,7 +171,14 @@ fun YaberuApp() {
                     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { Column(horizontalAlignment=Alignment.CenterHorizontally) { Text("☀",fontSize=42.sp); Text("タスクはまだありません",fontWeight=FontWeight.SemiBold); Text("＋から最初のTodoを追加しよう",color=Color.Gray,fontSize=13.sp) } }
                 } else LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=90.dp)) {
                     items(visible,key={it.id}) { task ->
-                        val occurrenceDate = if (selected=="日付") selectedDate else task.pendingOccurrenceOn(today) ?: today
+                        val occurrenceDate = when {
+                            selected == "日付" -> selectedDate
+                            else -> task.pendingOccurrenceOn(today)
+                                ?: task.latestStateDateOnOrBefore(today)
+                                ?: task.nextDate(today)
+                                ?: today
+                        }
+                        val canMarkDone = selected != "すべて" || !occurrenceDate.isAfter(today)
                         val done=occurrenceDate.toString() in task.completedDates
                         Card(shape=RoundedCornerShape(18.dp),colors=CardDefaults.cardColors(containerColor=Color.White),elevation=CardDefaults.cardElevation(1.dp)) {
                             Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -165,7 +188,7 @@ fun YaberuApp() {
                                         else it.copy(completedDates=it.completedDates-occurrenceDate.toString())
                                     } else it }
                                     tasks=updated; TaskStore.save(context,tasks); AlarmScheduler.rescheduleAll(context)
-                                },colors=CheckboxDefaults.colors(checkedColor=Green))
+                                }, enabled=canMarkDone, colors=CheckboxDefaults.colors(checkedColor=Green))
                                 Column(Modifier.weight(1f).padding(start=6.dp).clickable { editingTask = task }) {
                                     Text(task.title,fontWeight=FontWeight.SemiBold,fontSize=16.sp,color=if(done) Color.Gray else Ink)
                                     val endLabel = if (task.endHour != null && task.endMinute != null) "%02d:%02d".format(task.endHour, task.endMinute) else "終了未設定"
@@ -214,6 +237,12 @@ fun YaberuApp() {
 
 private fun TodoTask.repeatLabel(): String = when(repeat) { "毎週" -> "毎週 ${weekdays.sorted().joinToString("・") { listOf("","月","火","水","木","金","土","日")[it] }}"; "単発" -> "[${runCatching { LocalDate.parse(date).format(DateTimeFormatter.ofPattern("M/d")) }.getOrDefault(date)}]"; "毎日" -> "[毎日]"; else -> repeat }
 
+private fun TodoTask.latestStateDateOnOrBefore(day: LocalDate): LocalDate? =
+    (completedDates + startedDates)
+        .mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
+        .filter { !it.isAfter(day) && isDueOn(it) }
+        .maxOrNull()
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddTaskDialog(initialTask: TodoTask? = null, onDismiss:()->Unit, onSave:(TodoTask)->Unit) {
@@ -221,9 +250,10 @@ fun AddTaskDialog(initialTask: TodoTask? = null, onDismiss:()->Unit, onSave:(Tod
     var title by remember(initialTask?.id) { mutableStateOf(initialTask?.title ?: "") }
     var hour by remember(initialTask?.id) { mutableIntStateOf(initialTask?.hour ?: 9) }; var minute by remember(initialTask?.id) { mutableIntStateOf(initialTask?.minute ?: 0) }
     var endHour by remember(initialTask?.id) { mutableIntStateOf(initialTask?.endHour ?: 10) }; var endMinute by remember(initialTask?.id) { mutableIntStateOf(initialTask?.endMinute ?: 0) }
+    var hasEndTime by remember(initialTask?.id) { mutableStateOf(initialTask?.endHour != null && initialTask.endMinute != null) }
     var repeat by remember(initialTask?.id) { mutableStateOf(initialTask?.repeat ?: "単発") }; var date by remember(initialTask?.id) { mutableStateOf(initialTask?.date ?: LocalDate.now().toString()) }
     var days by remember(initialTask?.id) { mutableStateOf(initialTask?.weekdays ?: setOf(1,2,3,4,5,6,7)) }
-    val endTimeValid = LocalTime.of(endHour, endMinute).isAfter(LocalTime.of(hour, minute))
+    val endTimeValid = !hasEndTime || LocalTime.of(endHour, endMinute).isAfter(LocalTime.of(hour, minute))
     AlertDialog(onDismissRequest=onDismiss,containerColor=Color.White,title={Text(if (initialTask == null) "Todoを追加" else "Todoを編集",fontWeight=FontWeight.Bold)},text={
         Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
             OutlinedTextField(value=title,onValueChange={title=it},label={Text("やること")},singleLine=true)
@@ -232,8 +262,12 @@ fun AddTaskDialog(initialTask: TodoTask? = null, onDismiss:()->Unit, onSave:(Tod
                 TextButton(onClick={ TimePickerDialog(context,{_,h,m->hour=h;minute=m},hour,minute,true).show() }) { Icon(Icons.Default.Alarm,null); Spacer(Modifier.width(6.dp)); Text("%02d:%02d".format(hour,minute),fontSize=20.sp) }
             }
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text("終了",Modifier.weight(1f),color=Ink)
-                TextButton(onClick={ TimePickerDialog(context,{_,h,m->endHour=h;endMinute=m},endHour,endMinute,true).show() }) { Icon(Icons.Default.Alarm,null); Spacer(Modifier.width(6.dp)); Text("%02d:%02d".format(endHour,endMinute),fontSize=20.sp) }
+                Checkbox(checked=hasEndTime,onCheckedChange={hasEndTime=it},colors=CheckboxDefaults.colors(checkedColor=Green))
+                Text("終了時刻を設定する",color=Ink)
+                if (hasEndTime) {
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick={ TimePickerDialog(context,{_,h,m->endHour=h;endMinute=m},endHour,endMinute,true).show() }) { Icon(Icons.Default.Alarm,null); Spacer(Modifier.width(6.dp)); Text("%02d:%02d".format(endHour,endMinute),fontSize=20.sp) }
+                }
             }
             Text("繰り返し",fontWeight=FontWeight.SemiBold)
             Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) { listOf("単発","毎日","毎週","毎月").forEach { FilterChip(repeat==it,{repeat=it},label={Text(it,fontSize=12.sp)}) } }
@@ -244,11 +278,11 @@ fun AddTaskDialog(initialTask: TodoTask? = null, onDismiss:()->Unit, onSave:(Tod
                 Row(horizontalArrangement=Arrangement.spacedBy(2.dp)) { listOf("月","火","水","木","金","土","日").forEachIndexed { i,d -> FilterChip(days.contains(i+1),{days=if(days.contains(i+1)) days-(i+1) else days+(i+1)},label={Text(d,fontSize=11.sp)},modifier=Modifier.weight(1f)) } }
             }
             if (!endTimeValid) Text("終了時刻は開始時刻より後に設定してください。",fontSize=12.sp,color=Color(0xFFB36B36))
-            Text("開始時刻に「始める」、終了時刻に「今日はここまで」のアラームが鳴ります。",fontSize=12.sp,color=Color.Gray)
+            Text(if (hasEndTime) "開始時刻と終了時刻にアラームが鳴ります。" else "開始時刻にアラームが鳴ります。",fontSize=12.sp,color=Color.Gray)
         }
     },confirmButton={TextButton(onClick={
         if(title.isNotBlank() && endTimeValid && runCatching{LocalDate.parse(date)}.isSuccess && (repeat!="毎週" || days.isNotEmpty())) {
-            onSave(TodoTask(id=initialTask?.id ?: java.util.UUID.randomUUID().toString(), title=title.trim(),hour=hour,minute=minute,repeat=repeat,date=date,weekdays=days,completedDates=initialTask?.completedDates ?: emptySet(),startedDates=initialTask?.startedDates ?: emptySet(),enabled=initialTask?.enabled ?: true,endHour=endHour,endMinute=endMinute))
+            onSave(TodoTask(id=initialTask?.id ?: java.util.UUID.randomUUID().toString(), title=title.trim(),hour=hour,minute=minute,repeat=repeat,date=date,weekdays=days,completedDates=initialTask?.completedDates ?: emptySet(),startedDates=initialTask?.startedDates ?: emptySet(),enabled=initialTask?.enabled ?: true,endHour=if (hasEndTime) endHour else null,endMinute=if (hasEndTime) endMinute else null))
         }
     }) { Text(if (initialTask == null) "追加" else "保存") }},dismissButton={TextButton(onClick=onDismiss){Text("キャンセル")}})
 }

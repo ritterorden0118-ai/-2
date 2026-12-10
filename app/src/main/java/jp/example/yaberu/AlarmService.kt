@@ -43,13 +43,31 @@ class AlarmService : Service() {
     private fun buildNotification(title: String): Notification {
         fun action(label: String, code: String): NotificationCompat.Action {
             val i=Intent(this, AlarmActionReceiver::class.java).putExtra("action",code).putExtra("taskId",taskId).putExtra("date",taskDate).putExtra("alarmType",alarmType)
-            val p=PendingIntent.getBroadcast(this, code.hashCode() + alarmType.hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val p=PendingIntent.getBroadcast(this, (taskId + taskDate + alarmType + code).hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             return NotificationCompat.Action.Builder(0,label,p).build()
         }
-        val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val openIntent = Intent(this, AlarmActivity::class.java)
+            .putExtra("taskId", taskId)
+            .putExtra("date", taskDate)
+            .putExtra("alarmType", alarmType)
+            .putExtra("title", title)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val open=PendingIntent.getActivity(this,(taskId + taskDate + alarmType).hashCode(),openIntent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val isStart = alarmType == "start"
-        val primary = if (isStart) action("始める","begin") else action("今日はここまで","done")
-        return NotificationCompat.Builder(this,"yaberu_alarm").setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle(if (isStart) "やるベル｜始める時間" else "やるベル｜終了時間").setContentText(title).setContentIntent(open).setFullScreenIntent(open,true).setCategory(NotificationCompat.CATEGORY_ALARM).setPriority(NotificationCompat.PRIORITY_MAX).setOngoing(true).addAction(primary).addAction(action("5分後","snooze")).addAction(action("停止","stop")).build()
+        val notification = NotificationCompat.Builder(this,"yaberu_alarm")
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle(if (isStart) "やるベル｜始める時間" else "やるベル｜終了時間")
+            .setContentText(title)
+            .setContentIntent(open)
+            .setFullScreenIntent(open,true)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setOngoing(true)
+        if (isStart) notification.addAction(action("始める","begin"))
+        notification.addAction(action("済","done"))
+        notification.addAction(action("5分後","snooze"))
+        notification.addAction(action("音の停止","stop"))
+        return notification.build()
     }
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -91,6 +109,11 @@ class AlarmActionReceiver : android.content.BroadcastReceiver() {
                 TaskStore.save(context, tasks)
                 AlarmScheduler.rescheduleAll(context)
             }
+            "begin" -> {
+                tasks[index] = task.copy(startedDates = task.startedDates + date)
+                TaskStore.save(context, tasks)
+                AlarmScheduler.rescheduleAll(context)
+            }
             "snooze" -> {
                 if (AlarmPauseStore.isPaused(context)) return
                 val i = Intent(context, AlarmReceiver::class.java).putExtra("taskId", id)
@@ -100,7 +123,7 @@ class AlarmActionReceiver : android.content.BroadcastReceiver() {
                 val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 5 * 60 * 1000, p)
             }
-            // "begin" and "stop" silence this occurrence without marking the task complete.
+            "stop" -> AlarmScheduler.rescheduleAll(context)
         }
     }
 }
