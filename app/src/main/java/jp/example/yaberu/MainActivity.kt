@@ -61,15 +61,6 @@ fun YaberuApp() {
     val context= LocalContext.current
     var tasks by remember { mutableStateOf(TaskStore.load(context).toList()) }
     var showAdd by remember { mutableStateOf(false) }
-    val sortSettings = remember {
-    context.getSharedPreferences("yaberu_settings", 0)
-}
-var sortOrder by remember {
-    mutableStateOf(
-        sortSettings.getString("all_tasks_sort", "状態順") ?: "状態順"
-    )
-}
-var showSortMenu by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<TodoTask?>(null) }
     var selected by remember { mutableStateOf("すべて") }
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
@@ -98,70 +89,19 @@ var showSortMenu by remember { mutableStateOf(false) }
                         } else showPauseDialog=true
                     }) { Text(if (alarmsPaused) "再開" else "一時停止") }
                 }
-                Spacer(Modifier.height(10.dp))Row(
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-    verticalAlignment = Alignment.CenterVertically
-) {
-    listOf("すべて", "今日").forEach { label ->
-        FilterChip(
-            selected = selected == label,
-            onClick = { selected = label },
-            label = { Text(label) }
-        )
-    }
-
-    Box {
-        TextButton(onClick = { showSortMenu = true }) {
-            Text("並び順：$sortOrder")
-        }
-
-        DropdownMenu(
-            expanded = showSortMenu,
-            onDismissRequest = { showSortMenu = false }
-        ) {
-            listOf("状態順", "登録順").forEach { order ->
-                DropdownMenuItem(
-                    text = { Text(order) },
-                    onClick = {
-                        sortOrder = order
-                        sortSettings.edit()
-                            .putString("all_tasks_sort", order)
-                            .apply()
-                        showSortMenu = false
-                    }
-                )
-            }
-        }
-    }
-
-    TextButton(onClick = { showCalendar = !showCalendar }) {
-        Text(if (showCalendar) "カレンダーを閉じる" else "カレンダー")
-    }
-}
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    listOf("すべて","今日").forEach { label -> FilterChip(selected==label,{selected=label},label={Text(label)}) }
+                    TextButton(onClick={ showCalendar = !showCalendar }) { Text(if (showCalendar) "カレンダーを閉じる" else "カレンダー") }
+                }
                 if (showCalendar) CalendarPanel(tasks=tasks, selectedDate=selectedDate, onSelect={ day -> selectedDate=day; selected="日付"; showCalendar=false })
                 Spacer(Modifier.height(4.dp))
                 Text("タスク名をタップすると編集できます",fontSize=11.sp,color=Color.Gray)
                 Spacer(Modifier.height(8.dp))
                 val visible=when(selected) {
-    "日付" -> tasks.filter { it.enabled && it.isDueOn(selectedDate) }
-    else -> tasks.filter { it.enabled && it.pendingOccurrenceOn(today) != null }
-}.let { list ->
-    if (sortOrder == "登録順") {
-        list
-    } else {
-        list.sortedBy { task ->
-            val occurrenceDate =
-                if (selected == "日付") selectedDate
-                else task.pendingOccurrenceOn(today) ?: today
-
-            when {
-                occurrenceDate.toString() in task.completedDates -> 2
-                occurrenceDate.toString() in task.startedDates -> 1
-                else -> 0
-            }
-        }
-    }
-}
+                    "日付" -> tasks.filter { it.enabled && it.isDueOn(selectedDate) }
+                    else -> tasks.filter { it.enabled && it.pendingOccurrenceOn(today) != null }
+                }
                 if(visible.isEmpty()) {
                     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { Column(horizontalAlignment=Alignment.CenterHorizontally) { Text("☀",fontSize=42.sp); Text("タスクはまだありません",fontWeight=FontWeight.SemiBold); Text("＋から最初のTodoを追加しよう",color=Color.Gray,fontSize=13.sp) } }
                 } else LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=90.dp)) {
@@ -259,7 +199,8 @@ fun AddTaskDialog(initialTask: TodoTask? = null, onDismiss:()->Unit, onSave:(Tod
         }
     },confirmButton={TextButton(onClick={
         if(title.isNotBlank() && endTimeValid && runCatching{LocalDate.parse(date)}.isSuccess && (repeat!="毎週" || days.isNotEmpty())) {
-            onSave(TodoTask(id=initialTask?.id ?: java.util.UUID.randomUUID().toString(), title=title.trim(),hour=hour,minute=minute,repeat=repeat,date=date,weekdays=days,completedDates=initialTask?.completedDates ?: emptySet(),startedDates=initialTask?.startedDates ?: emptySet(),enabled=initialTask?.enabled ?: true,endHour=endHour,endMinute=endMinute))        }
+            onSave(TodoTask(id=initialTask?.id ?: java.util.UUID.randomUUID().toString(), title=title.trim(),hour=hour,minute=minute,repeat=repeat,date=date,weekdays=days,completedDates=initialTask?.completedDates ?: emptySet(),enabled=initialTask?.enabled ?: true,endHour=endHour,endMinute=endMinute))
+        }
     }) { Text(if (initialTask == null) "追加" else "保存") }},dismissButton={TextButton(onClick=onDismiss){Text("キャンセル")}})
 }
 
