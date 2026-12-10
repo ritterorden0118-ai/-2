@@ -61,7 +61,7 @@ fun YaberuApp() {
     val context= LocalContext.current
     var tasks by remember { mutableStateOf(TaskStore.load(context).toList()) }
     var showAdd by remember { mutableStateOf(false) }
-        val sortSettings = remember {
+    val sortSettings = remember {
         context.getSharedPreferences("yaberu_settings", 0)
     }
     var sortOrder by remember {
@@ -103,7 +103,7 @@ fun YaberuApp() {
                     listOf("すべて","今日").forEach { label -> FilterChip(selected==label,{selected=label},label={Text(label)}) }
                     TextButton(onClick={ showCalendar = !showCalendar }) { Text(if (showCalendar) "カレンダーを閉じる" else "カレンダー") }
                 }
-                                Row {
+                Row {
                     Box {
                         TextButton(onClick = { showSortMenu = true }) {
                             Text("並び順：$sortOrder")
@@ -131,7 +131,7 @@ fun YaberuApp() {
                 Spacer(Modifier.height(4.dp))
                 Text("タスク名をタップすると編集できます",fontSize=11.sp,color=Color.Gray)
                 Spacer(Modifier.height(8.dp))
-                                val visible = when (selected) {
+                val visible = when (selected) {
                     "日付" -> tasks.filter { it.enabled && it.isDueOn(selectedDate) }
                     else -> tasks.filter { it.enabled && it.pendingOccurrenceOn(today) != null }
                 }.let { list ->
@@ -150,8 +150,6 @@ fun YaberuApp() {
                             }
                         }
                     }
-                }
-                    else -> tasks.filter { it.enabled && it.pendingOccurrenceOn(today) != null }
                 }
                 if(visible.isEmpty()) {
                     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { Column(horizontalAlignment=Alignment.CenterHorizontally) { Text("☀",fontSize=42.sp); Text("タスクはまだありません",fontWeight=FontWeight.SemiBold); Text("＋から最初のTodoを追加しよう",color=Color.Gray,fontSize=13.sp) } }
